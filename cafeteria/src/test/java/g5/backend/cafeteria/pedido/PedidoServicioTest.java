@@ -1,5 +1,7 @@
 package g5.backend.cafeteria.pedido;
 
+import g5.backend.cafeteria.cliente.TipoCliente;
+import g5.backend.cafeteria.producto.TipoProducto;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -44,9 +46,12 @@ class PedidoServicioTest {
    private static final long ID_PEDIDO = 10L;
    private static final String CODIGO = "ABC234";
 
-   private static final ProductoPedido CAFE = new ProductoPedido(1L, "Café americano", true);
-   private static final ProductoPedido SANDUCHE = new ProductoPedido(7L, "Sánduche de pollo", true);
-   private static final ProductoPedido PASTEL = new ProductoPedido(12L, "Pastel de chocolate", false);
+   private static final ProductoPedido CAFE = new ProductoPedido(1L, "Café americano", true,
+         new BigDecimal("1.00"), TipoProducto.BEBIDA);
+   private static final ProductoPedido SANDUCHE = new ProductoPedido(7L, "Sánduche de pollo", true,
+         new BigDecimal("2.75"), TipoProducto.ALIMENTO);
+   private static final ProductoPedido PASTEL = new ProductoPedido(12L, "Pastel de chocolate", false,
+         new BigDecimal("2.00"), TipoProducto.ALIMENTO);
 
    private PedidoRepositorio repositorio;
    private PedidoServicio servicio;
@@ -54,13 +59,13 @@ class PedidoServicioTest {
    @BeforeEach
    void preparar() {
       repositorio = mock(PedidoRepositorio.class);
-      servicio = new PedidoServicio(repositorio, new ValidadorPedido(-1));
+      servicio = new PedidoServicio(repositorio, new ValidadorPedido(), new CalculadoraImporte());
       when(repositorio.buscarDetalles(any())).thenReturn(Map.of());
    }
 
    private static Pedido pedido(EstadoPedido estado) {
       return new Pedido(ID_PEDIDO, CLIENTE, CODIGO, estado, OffsetDateTime.now(),
-            new BigDecimal("4.75"), "Ana", "Torres", List.of());
+            new BigDecimal("4.75"), BigDecimal.ZERO, null, new BigDecimal("4.75"), "Ana", "Torres", List.of());
    }
 
    // ==================================================================
@@ -185,7 +190,7 @@ class PedidoServicioTest {
    @Test
    @DisplayName("Rechaza un estado desconocido al filtrar la cola")
    void rechazaEstadoDesconocido() {
-      assertThrows(ValidacionException.class, () -> servicio.listarParaPersonal("cancelado", null));
+      assertThrows(ValidacionException.class, () -> servicio.listarParaPersonal("anulado", null));
    }
 
    // ==================================================================
@@ -299,6 +304,129 @@ class PedidoServicioTest {
    @DisplayName("RN-NEG-06: el estado se reconoce desde el texto de la base de datos")
    void estadoDesdeTexto() {
       assertEquals(EstadoPedido.EN_PREPARACION, EstadoPedido.desdeTexto(" EN_PREPARACION "));
-      assertNull(EstadoPedido.desdeTexto("cancelado"));
+      assertEquals(EstadoPedido.CANCELADO, EstadoPedido.desdeTexto("cancelado"));
+      assertNull(EstadoPedido.desdeTexto("anulado"));
+   }
+
+   // ==================================================================
+   // Release 2.0
+   // ==================================================================
+
+   private void existe(EstadoPedido estado) {
+      when(repositorio.buscarPorId(ID_PEDIDO)).thenReturn(Optional.of(pedido(estado)));
+   }
+
+   @Test
+   @DisplayName("RN-NEG-01: se rechaza más de 10 unidades sumando líneas repetidas")
+   void rechazaMasDeDiezPorProducto() {
+      when(repositorio.buscarProductos(any())).thenReturn(Map.of(1L, CAFE));
+
+      assertThrows(ValidacionException.class,
+            () -> servicio.crear(CLIENTE, List.of(new ItemPedido(1L, 6), new ItemPedido(1L, 5))));
+      verify(repositorio, never()).crearPedido(anyLong(), any());
+   }
+
+   @Test
+   @DisplayName("RN-NEG-13: con 2 pedidos activos no se confirma otro")
+   void rechazaTercerPedidoActivo() {
+      when(repositorio.buscarProductos(any())).thenReturn(Map.of(1L, CAFE));
+      when(repositorio.contarActivos(CLIENTE)).thenReturn(2);
+
+      assertThrows(ConflictoException.class,
+            () -> servicio.crear(CLIENTE, List.of(new ItemPedido(1L, 1))));
+      verify(repositorio, never()).crearPedido(anyLong(), any());
+   }
+
+   @Test
+   @DisplayName("PN-01: el resumen muestra el desglose sin registrar el pedido")
+   void resumenSinRegistrar() {
+      when(repositorio.buscarProductos(any())).thenReturn(Map.of(1L, CAFE, 7L, SANDUCHE));
+      when(repositorio.buscarTipoCliente(CLIENTE)).thenReturn(TipoCliente.DOCENTE);
+
+      PedidoServicio.Seleccion s = servicio.previsualizar(CLIENTE,
+            List.of(new ItemPedido(1L, 1), new ItemPedido(7L, 1)));
+
+      assertEquals(new BigDecimal("3.56"), s.importes().importeTotal());
+      verify(repositorio, never()).crearPedido(anyLong(), any());
+   }
+
+   @Test
+   @DisplayName("RN-NEG-14: cancela con un motivo válido y limpio")
+   void cancelaPedido() {
+      existe(EstadoPedido.EN_PREPARACION);
+
+      servicio.cancelar(ID_PEDIDO, TRABAJADOR, "  Producto agotado  ");
+
+      verify(repositorio).registrarCancelacion(ID_PEDIDO, TRABAJADOR, "Producto agotado");
+   }
+
+   @Test
+   @DisplayName("RN-NEG-14: motivo de 9 o 151 caracteres rechazado")
+   void motivoFueraDeRango() {
+      existe(EstadoPedido.PENDIENTE);
+
+      assertThrows(ValidacionException.class,
+            () -> servicio.cancelar(ID_PEDIDO, TRABAJADOR, "a".repeat(9)));
+      assertThrows(ValidacionException.class,
+            () -> servicio.cancelar(ID_PEDIDO, TRABAJADOR, "a".repeat(151)));
+      verify(repositorio, never()).registrarCancelacion(anyLong(), anyLong(), any());
+   }
+
+   @Test
+   @DisplayName("RN-NEG-14: no se cancela un pedido listo")
+   void noCancelaPedidoListo() {
+      existe(EstadoPedido.LISTO);
+
+      assertThrows(ConflictoException.class,
+            () -> servicio.cancelar(ID_PEDIDO, TRABAJADOR, "Producto agotado"));
+   }
+
+   @Test
+   @DisplayName("RN-NEG-15: solo un pedido listo pasa a no retirado")
+   void noRetirado() {
+      existe(EstadoPedido.LISTO);
+      servicio.marcarNoRetirado(ID_PEDIDO, TRABAJADOR);
+      verify(repositorio).registrarEstado(ID_PEDIDO, TRABAJADOR, EstadoPedido.NO_RETIRADO);
+
+      existe(EstadoPedido.PENDIENTE);
+      assertThrows(ConflictoException.class, () -> servicio.marcarNoRetirado(ID_PEDIDO, TRABAJADOR));
+   }
+
+   private void originalConCafeYPastel() {
+      existe(EstadoPedido.ENTREGADO);
+      when(repositorio.buscarDetalles(any())).thenReturn(Map.of(ID_PEDIDO, List.of(
+            new DetallePedido(1L, "Café americano", new BigDecimal("0.80"), 2),
+            new DetallePedido(12L, "Pastel de chocolate", new BigDecimal("2.00"), 1))));
+   }
+
+   @Test
+   @DisplayName("RN-NEG-16: repite con precio vigente y omite los no disponibles")
+   void repitePedido() {
+      originalConCafeYPastel();
+      when(repositorio.buscarProductos(any())).thenReturn(Map.of(1L, CAFE, 12L, PASTEL));
+
+      PedidoServicio.Seleccion s = servicio.repetir(ID_PEDIDO, CLIENTE);
+
+      assertEquals(List.of("Pastel de chocolate"), s.omitidos());
+      assertEquals(new BigDecimal("2.00"), s.importes().subtotal());
+   }
+
+   @Test
+   @DisplayName("RN-NEG-16: sin productos disponibles no se arma la selección")
+   void repiteSinDisponibles() {
+      originalConCafeYPastel();
+      when(repositorio.buscarProductos(any())).thenReturn(Map.of(12L, PASTEL));
+
+      assertThrows(ConflictoException.class, () -> servicio.repetir(ID_PEDIDO, CLIENTE));
+   }
+
+   @Test
+   @DisplayName("RN-NEG-16: no se repite un pedido ajeno ni uno sin entregar")
+   void repiteNoPermitido() {
+      existe(EstadoPedido.ENTREGADO);
+      assertThrows(NoEncontradoException.class, () -> servicio.repetir(ID_PEDIDO, OTRO_CLIENTE));
+
+      existe(EstadoPedido.CANCELADO);
+      assertThrows(ConflictoException.class, () -> servicio.repetir(ID_PEDIDO, CLIENTE));
    }
 }

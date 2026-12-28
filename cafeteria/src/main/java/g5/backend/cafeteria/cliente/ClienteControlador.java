@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClienteControlador {
 
    /** Respuesta mínima: no se exponen ids internos, cédula ni hash. */
-   public record ClienteRegistradoDto(String nombre, String apellido, String correo) {
+   public record ClienteRegistradoDto(String nombre, String apellido, String correo, TipoCliente tipoCliente) {
    }
 
    private final ClienteServicio servicio;
@@ -29,6 +29,6 @@ public class ClienteControlador {
    public ResponseEntity<ClienteRegistradoDto> registrar(@RequestBody(required = false) RegistroClienteRequest body) {
       Cliente c = servicio.registrar(body);
       return ResponseEntity.status(HttpStatus.CREATED)
-            .body(new ClienteRegistradoDto(c.nombre(), c.apellido(), c.correo()));
+            .body(new ClienteRegistradoDto(c.nombre(), c.apellido(), c.correo(), c.tipoCliente()));
    }
 }

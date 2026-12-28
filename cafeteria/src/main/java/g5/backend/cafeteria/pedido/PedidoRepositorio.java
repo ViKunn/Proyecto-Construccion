@@ -1,5 +1,8 @@
 package g5.backend.cafeteria.pedido;
 
+import g5.backend.cafeteria.cliente.TipoCliente;
+import g5.backend.cafeteria.producto.TipoProducto;
+import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -22,11 +25,12 @@ import org.springframework.stereotype.Repository;
 public class PedidoRepositorio {
 
       /** Datos mínimos de un producto para validar un pedido. */
-      public record ProductoPedido(long codigoProducto, String nombre, boolean disponible) {
+      public record ProductoPedido(long codigoProducto, String nombre, boolean disponible,
+                  BigDecimal precio, TipoProducto tipo) {
       }
 
       private static final String SELECT_PEDIDO = "select p.id_pedido, p.codigo_cliente, p.codigo_retiro, p.estado::text as estado, "
-                  + "p.fecha_registro, p.importe_total, c.nombre, c.apellido "
+                  + "p.fecha_registro, p.subtotal, p.descuento, p.tipo_descuento::text as tipo_descuento, p.importe_total, c.nombre, c.apellido "
                   + "from pedido p join cliente c on c.codigo_cliente = p.codigo_cliente";
 
       private static final RowMapper<Pedido> MAPPER_PEDIDO = (rs, n) -> new Pedido(
@@ -35,6 +39,9 @@ public class PedidoRepositorio {
                   rs.getString("codigo_retiro"),
                   EstadoPedido.desdeTexto(rs.getString("estado")),
                   rs.getObject("fecha_registro", OffsetDateTime.class),
+                  rs.getBigDecimal("subtotal"),
+                  rs.getBigDecimal("descuento"),
+                  TipoDescuento.desdeTexto(rs.getString("tipo_descuento")),
                   rs.getBigDecimal("importe_total"),
                   rs.getString("nombre"),
                   rs.getString("apellido"),
@@ -72,11 +79,12 @@ public class PedidoRepositorio {
       public Map<Long, ProductoPedido> buscarProductos(Collection<Long> codigos) {
             List<ProductoPedido> productos = jdbc.query(con -> {
                   PreparedStatement ps = con.prepareStatement(
-                              "select codigo_producto, nombre, disponible from producto where codigo_producto = any (?)");
+                              "select codigo_producto, nombre, disponible, precio, tipo_producto::text as tipo from producto where codigo_producto = any (?)");
                   ps.setArray(1, con.createArrayOf("bigint", codigos.toArray()));
                   return ps;
             }, (rs, n) -> new ProductoPedido(
-                        rs.getLong("codigo_producto"), rs.getString("nombre"), rs.getBoolean("disponible")));
+                        rs.getLong("codigo_producto"), rs.getString("nombre"), rs.getBoolean("disponible"),
+                        rs.getBigDecimal("precio"), TipoProducto.desdeTexto(rs.getString("tipo"))));
             return productos.stream().collect(Collectors.toMap(ProductoPedido::codigoProducto, Function.identity()));
       }
 
@@ -144,5 +152,28 @@ public class PedidoRepositorio {
                         "insert into historial_estado_pedido (id_pedido, id_trabajador, estado) "
                                     + "values (?, ?, ?::estado_pedido_enum)",
                         idPedido, idTrabajador, nuevo.valorBd());
+      }
+
+      /** RN-NEG-14: la fila 'cancelado' guarda quién, cuándo y por qué. */
+      public void registrarCancelacion(long idPedido, long idTrabajador, String motivo) {
+            jdbc.update(
+                        "insert into historial_estado_pedido (id_pedido, id_trabajador, estado, motivo) "
+                                    + "values (?, ?, 'cancelado', ?)",
+                        idPedido, idTrabajador, motivo);
+      }
+
+      /** RN-NEG-13: pedidos pendientes, en preparación o listos del cliente. */
+      public int contarActivos(long codigoCliente) {
+            Integer total = jdbc.queryForObject(
+                        "select count(*) from pedido where codigo_cliente = ? "
+                                    + "and estado in ('pendiente', 'en_preparacion', 'listo')",
+                        Integer.class, codigoCliente);
+            return total == null ? 0 : total;
+      }
+
+      public TipoCliente buscarTipoCliente(long codigoCliente) {
+            return TipoCliente.desdeTexto(jdbc.queryForObject(
+                        "select tipo_cliente::text from cliente where codigo_cliente = ?",
+                        String.class, codigoCliente));
       }
 }

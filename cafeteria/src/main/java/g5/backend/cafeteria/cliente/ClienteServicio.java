@@ -21,6 +21,8 @@ public class ClienteServicio {
    private static final String MSG_CORREO_DUPLICADO = "Ya existe una cuenta con este correo";
    private static final String MSG_CEDULA_DUPLICADA = "Ya existe un cliente con esta cédula";
 
+   private static final int MAX_NOMBRE_CLIENTE = 40;
+
    private final ClienteRepositorio repositorio;
    private final ValidadorDatos validador;
    private final PasswordEncoder encoder;
@@ -48,6 +50,7 @@ public class ClienteServicio {
       String celular = validador.normalizarNumero(req.celular());
       String correo = validador.normalizarCorreo(req.correo());
       String contrasena = req.contrasena();
+      TipoCliente tipo = TipoCliente.desdeTexto(req.tipoCliente());
 
       // 1. Validaciones de formato: se reportan todos los errores juntos
       Map<String, String> errores = new LinkedHashMap<>();
@@ -57,6 +60,15 @@ public class ClienteServicio {
       agregar(errores, "celular", validador.errorCelular(celular));
       agregar(errores, "correo", validador.errorCorreo(correo));
       agregar(errores, "contrasena", validador.errorContrasena(contrasena));
+      if (nombre.length() > MAX_NOMBRE_CLIENTE) {
+         errores.put("nombre", "El nombre debe tener entre 2 y 40 caracteres");
+      }
+      if (apellido.length() > MAX_NOMBRE_CLIENTE) {
+         errores.put("apellido", "El apellido debe tener entre 2 y 40 caracteres");
+      }
+      if (tipo == null) {
+         errores.put("tipoCliente", "Indique si es estudiante o docente");
+      }
       if (!errores.isEmpty()) {
          throw new ValidacionException(errores);
       }
@@ -73,7 +85,7 @@ public class ClienteServicio {
       // ni se registra)
       try {
          return repositorio.insertar(correo, encoder.encode(contrasena),
-               nombre, apellido, cedula, celular);
+               nombre, apellido, cedula, celular, tipo);
       } catch (DuplicateKeyException e) {
          // Carrera: otro registro idéntico se confirmó entre la verificación y el insert
          if (repositorio.existePorCorreo(correo)) {

@@ -1,5 +1,7 @@
 package g5.backend.cafeteria.pedido;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import g5.backend.cafeteria.core.ConflictoException;
 import g5.backend.cafeteria.core.NoEncontradoException;
 import g5.backend.cafeteria.core.ValidacionException;
@@ -25,13 +27,28 @@ public class PedidoServicio {
    private static final int LIMITE_POR_DEFECTO = 100;
    private static final int LIMITE_MAXIMO = 500;
    private static final String MSG_ORDEN = "Los pedidos solo avanzan en orden: pendiente → en_preparacion → listo → entregado";
+   private static final int MAX_PEDIDOS_ACTIVOS = 2;
+   private static final String MSG_ACTIVOS =
+         "Ya tienes " + MAX_PEDIDOS_ACTIVOS + " pedidos activos; no puedes confirmar uno nuevo (RN-NEG-13)";
+
+   public record LineaSeleccion(long codigoProducto, String nombre, BigDecimal precioUnitario,
+         int cantidad, BigDecimal subtotal) {
+   }
+
+   /** Selección aún no confirmada: resumen previo (PN-01) o repetición (PN-06). */
+   public record Seleccion(List<LineaSeleccion> items, CalculadoraImporte.Importes importes,
+         List<String> omitidos, List<String> advertencias) {
+   }
 
    private final PedidoRepositorio repositorio;
    private final ValidadorPedido validador;
+   private final CalculadoraImporte calculadora;
 
-   public PedidoServicio(PedidoRepositorio repositorio, ValidadorPedido validador) {
+   public PedidoServicio(PedidoRepositorio repositorio, ValidadorPedido validador,
+         CalculadoraImporte calculadora) {
       this.repositorio = repositorio;
       this.validador = validador;
+      this.calculadora = calculadora;
    }
 
    // ------------------------------------------------------------------
@@ -39,52 +56,12 @@ public class PedidoServicio {
    // ------------------------------------------------------------------
 
    /**
-    * Límite de unidades por producto (-1 = sin límite). El frontend puede usarlo
-    * para limitar el selector.
-    */
-   public int cantidadMaximaPorProducto() {
-      return validador.limiteCantidad();
-   }
-
-   /**
     * Crea el pedido del cliente. El servidor recalcula todo: precios y total salen
-    * de la base de datos,
-    * nunca del frontend.
+    * de la base de datos, nunca del frontend.
     */
    public Pedido crear(long codigoCliente, List<ItemPedido> items) {
-      String errorItems = validador.errorItems(items);
-      if (errorItems != null) {
-         throw new ValidacionException(Map.of("items", errorItems));
-      }
-
-      // Si el mismo producto viene repetido, se suman las cantidades
-      Map<Long, Long> solicitado = new LinkedHashMap<>();
-      for (ItemPedido i : items) {
-         solicitado.merge(i.codigoProducto(), i.cantidad().longValue(), Long::sum);
-      }
-
-      Map<Long, ProductoPedido> productos = repositorio.buscarProductos(solicitado.keySet());
-      Map<String, String> errores = new LinkedHashMap<>();
-      solicitado.forEach((codigo, cantidad) -> {
-         ProductoPedido p = productos.get(codigo);
-         String clave = "producto." + codigo;
-         if (p == null) {
-            errores.put(clave, "El producto " + codigo + " no existe");
-         } else if (!p.disponible()) {
-            errores.put(clave, "El producto '" + p.nombre() + "' no está disponible (RN-NEG-02)");
-         } else {
-            String error = validador.errorCantidad(p.nombre(), cantidad);
-            if (error != null) {
-               errores.put(clave, error);
-            }
-         }
-      });
-      if (!errores.isEmpty()) {
-         throw new ValidacionException(errores);
-      }
-
       Map<Long, Integer> finales = new LinkedHashMap<>();
-      solicitado.forEach((codigo, cantidad) -> finales.put(codigo, cantidad.intValue()));
+      validarSolicitud(codigoCliente, items).forEach(l -> finales.put(l.producto().codigoProducto(), l.cantidad()));
 
       long idPedido;
       try {
@@ -95,9 +72,54 @@ public class PedidoServicio {
             throw new ConflictoException("items",
                   "Algún producto dejó de estar disponible. Actualiza el menú e inténtalo de nuevo");
          }
+         if (mensajeRaiz(e).contains("RN-NEG-13")) {
+            throw new ConflictoException("pedidosActivos", MSG_ACTIVOS);
+         }
          throw e;
       }
       return obtenerCompleto(idPedido);
+   }
+
+   /** PN-01, pasos 3 y 4: valida y calcula el desglose sin registrar nada. */
+   public Seleccion previsualizar(long codigoCliente, List<ItemPedido> items) {
+      return armarSeleccion(codigoCliente, validarSolicitud(codigoCliente, items), List.of(), List.of());
+   }
+
+   /**
+    * RN-NEG-16 / PN-06: arma una selección desde un pedido propio entregado, con
+    * precios vigentes. No registra nada: el cliente la ajusta y la confirma con crear().
+    */
+   public Seleccion repetir(long idPedido, long codigoCliente) {
+      Pedido original = obtenerDeCliente(idPedido, codigoCliente);
+      if (original.estado() != EstadoPedido.ENTREGADO) {
+         throw new ConflictoException("estado", "Solo se puede repetir un pedido entregado (RN-NEG-16)");
+      }
+      Map<Long, ProductoPedido> productos = repositorio.buscarProductos(
+            original.detalles().stream().map(DetallePedido::codigoProducto).toList());
+
+      List<LineaValida> lineas = new ArrayList<>();
+      List<String> omitidos = new ArrayList<>();
+      for (DetallePedido d : original.detalles()) {
+         ProductoPedido p = productos.get(d.codigoProducto());
+         if (p == null || !p.disponible()) {
+            omitidos.add(d.nombreProducto());
+         } else {
+            lineas.add(new LineaValida(p, d.cantidad()));
+         }
+      }
+      if (lineas.isEmpty()) {
+         throw new ConflictoException("items",
+               "Ningún producto del pedido está disponible: " + String.join(", ", omitidos));
+      }
+
+      // Pedidos del Release 1.0 pueden superar los límites actuales: se avisa para que ajuste
+      List<String> advertencias = new ArrayList<>();
+      lineas.forEach(l -> agregarSiHay(advertencias,
+            validador.errorCantidad(l.producto().nombre(), l.cantidad())));
+      agregarSiHay(advertencias,
+            validador.errorTotalUnidades(lineas.stream().mapToLong(LineaValida::cantidad).sum()));
+
+      return armarSeleccion(codigoCliente, lineas, omitidos, advertencias);
    }
 
    // ------------------------------------------------------------------
@@ -130,7 +152,7 @@ public class PedidoServicio {
    /**
     * Cola del personal. Sin estado: pedidos en curso (pendiente, en_preparacion,
     * listo), los más antiguos primero.
-    * Con estado=entregado: registro histórico, los más recientes primero.
+    * Con un estado final: registro histórico, los más recientes primero.
     */
    public List<Pedido> listarParaPersonal(String estadoTexto, Integer limite) {
       List<EstadoPedido> estados = EstadoPedido.ACTIVOS;
@@ -139,10 +161,10 @@ public class PedidoServicio {
          EstadoPedido estado = EstadoPedido.desdeTexto(estadoTexto);
          if (estado == null) {
             throw new ValidacionException(Map.of("estado",
-                  "El estado debe ser: pendiente, en_preparacion, listo o entregado"));
+                  "El estado debe ser: pendiente, en_preparacion, listo, entregado, cancelado o no_retirado"));
          }
          estados = List.of(estado);
-         ascendente = estado != EstadoPedido.ENTREGADO;
+         ascendente = EstadoPedido.ACTIVOS.contains(estado);
       }
       return adjuntarDetalles(repositorio.listarPorEstados(estados, ascendente, limiteSeguro(limite)));
    }
@@ -188,6 +210,35 @@ public class PedidoServicio {
    }
 
    // ------------------------------------------------------------------
+   // Cancelación (PN-04) y pedido no retirado (PN-05)
+   // ------------------------------------------------------------------
+
+   public Pedido cancelar(long idPedido, long idTrabajador, String motivo) {
+      Pedido pedido = repositorio.buscarPorId(idPedido)
+            .orElseThrow(() -> new NoEncontradoException("Pedido no encontrado"));
+      if (pedido.estado() != EstadoPedido.PENDIENTE && pedido.estado() != EstadoPedido.EN_PREPARACION) {
+         throw new ConflictoException("estado", "Solo se puede cancelar un pedido pendiente o en preparación. "
+               + "Estado actual: '" + pedido.estado().valorBd() + "'");
+      }
+      String limpio = validador.normalizarMotivo(motivo);
+      String error = validador.errorMotivo(limpio);
+      if (error != null) {
+         throw new ValidacionException(Map.of("motivo", error));
+      }
+      return guardarCambio(pedido, () -> repositorio.registrarCancelacion(idPedido, idTrabajador, limpio));
+   }
+
+   public Pedido marcarNoRetirado(long idPedido, long idTrabajador) {
+      Pedido pedido = repositorio.buscarPorId(idPedido)
+            .orElseThrow(() -> new NoEncontradoException("Pedido no encontrado"));
+      if (pedido.estado() != EstadoPedido.LISTO) {
+         throw new ConflictoException("estado", "Solo un pedido 'listo' puede marcarse como no retirado. "
+               + "Estado actual: '" + pedido.estado().valorBd() + "'");
+      }
+      return aplicarEstado(pedido, idTrabajador, EstadoPedido.NO_RETIRADO);
+   }
+
+   // ------------------------------------------------------------------
    // Internos
    // ------------------------------------------------------------------
 
@@ -202,8 +253,12 @@ public class PedidoServicio {
    }
 
    private Pedido aplicarEstado(Pedido pedido, long idTrabajador, EstadoPedido nuevo) {
+      return guardarCambio(pedido, () -> repositorio.registrarEstado(pedido.idPedido(), idTrabajador, nuevo));
+   }
+
+   private Pedido guardarCambio(Pedido pedido, Runnable escritura) {
       try {
-         repositorio.registrarEstado(pedido.idPedido(), idTrabajador, nuevo);
+         escritura.run();
       } catch (DuplicateKeyException e) {
          throw conflictoPorConcurrencia();
       } catch (DataAccessException e) {
@@ -215,6 +270,76 @@ public class PedidoServicio {
          throw e;
       }
       return obtenerCompleto(pedido.idPedido());
+   }
+
+   private record LineaValida(ProductoPedido producto, int cantidad) {
+   }
+
+   /** Reglas comunes al resumen y a la confirmación: RN-NEG-01, 02 y 13. */
+   private List<LineaValida> validarSolicitud(long codigoCliente, List<ItemPedido> items) {
+      String errorItems = validador.errorItems(items);
+      if (errorItems != null) {
+         throw new ValidacionException(Map.of("items", errorItems));
+      }
+
+      // Si el mismo producto viene repetido, se suman las cantidades
+      Map<Long, Long> solicitado = new LinkedHashMap<>();
+      for (ItemPedido i : items) {
+         solicitado.merge(i.codigoProducto(), i.cantidad().longValue(), Long::sum);
+      }
+
+      Map<Long, ProductoPedido> productos = repositorio.buscarProductos(solicitado.keySet());
+      Map<String, String> errores = new LinkedHashMap<>();
+      solicitado.forEach((codigo, cantidad) -> {
+         ProductoPedido p = productos.get(codigo);
+         String clave = "producto." + codigo;
+         if (p == null) {
+            errores.put(clave, "El producto " + codigo + " no existe");
+         } else if (!p.disponible()) {
+            errores.put(clave, "El producto '" + p.nombre() + "' no está disponible (RN-NEG-02)");
+         } else {
+            String error = validador.errorCantidad(p.nombre(), cantidad);
+            if (error != null) {
+               errores.put(clave, error);
+            }
+         }
+      });
+      String errorTotal = validador.errorTotalUnidades(solicitado.values().stream().mapToLong(Long::longValue).sum());
+      if (errorTotal != null) {
+         errores.put("items", errorTotal);
+      }
+      if (!errores.isEmpty()) {
+         throw new ValidacionException(errores);
+      }
+
+      if (repositorio.contarActivos(codigoCliente) >= MAX_PEDIDOS_ACTIVOS) {
+         throw new ConflictoException("pedidosActivos", MSG_ACTIVOS);
+      }
+
+      return solicitado.entrySet().stream()
+            .map(e -> new LineaValida(productos.get(e.getKey()), e.getValue().intValue()))
+            .toList();
+   }
+
+   private Seleccion armarSeleccion(long codigoCliente, List<LineaValida> lineas,
+         List<String> omitidos, List<String> advertencias) {
+      List<LineaSeleccion> items = lineas.stream()
+            .map(l -> new LineaSeleccion(l.producto().codigoProducto(), l.producto().nombre(),
+                  l.producto().precio(), l.cantidad(),
+                  l.producto().precio().multiply(BigDecimal.valueOf(l.cantidad()))))
+            .toList();
+      CalculadoraImporte.Importes importes = calculadora.calcular(
+            repositorio.buscarTipoCliente(codigoCliente),
+            lineas.stream()
+                  .map(l -> new CalculadoraImporte.Linea(l.producto().precio(), l.cantidad(), l.producto().tipo()))
+                  .toList());
+      return new Seleccion(items, importes, omitidos, advertencias);
+   }
+
+   private static void agregarSiHay(List<String> lista, String mensaje) {
+      if (mensaje != null) {
+         lista.add(mensaje);
+      }
    }
 
    private ConflictoException conflictoPorConcurrencia() {

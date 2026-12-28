@@ -14,6 +14,9 @@ public record Pedido(
       String codigoRetiro,
       EstadoPedido estado,
       OffsetDateTime fechaRegistro,
+      BigDecimal subtotal,
+      BigDecimal descuento,
+      TipoDescuento tipoDescuento,
       BigDecimal importeTotal,
       String clienteNombre,
       String clienteApellido,
@@ -21,6 +24,6 @@ public record Pedido(
 
    public Pedido conDetalles(List<DetallePedido> nuevos) {
       return new Pedido(idPedido, codigoCliente, codigoRetiro, estado, fechaRegistro,
-            importeTotal, clienteNombre, clienteApellido, nuevos);
+            subtotal, descuento, tipoDescuento, importeTotal, clienteNombre, clienteApellido, nuevos);
    }
 }

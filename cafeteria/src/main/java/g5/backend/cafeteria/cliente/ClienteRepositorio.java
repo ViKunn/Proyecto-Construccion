@@ -37,17 +37,17 @@ public class ClienteRepositorio {
     */
    @Transactional
    public Cliente insertar(String correo, String contrasenaHash, String nombre,
-         String apellido, String cedula, String celular) {
+         String apellido, String cedula, String celular, TipoCliente tipo) {
       Long idUsuario = jdbc.queryForObject(
             "insert into usuario (correo, contrasena_hash, tipo_usuario) "
                   + "values (?, ?, 'cliente') returning id_usuario",
             Long.class, correo, contrasenaHash);
 
       Long codigoCliente = jdbc.queryForObject(
-            "insert into cliente (id_usuario, nombre, apellido, cedula, celular) "
-                  + "values (?, ?, ?, ?, ?) returning codigo_cliente",
-            Long.class, idUsuario, nombre, apellido, cedula, celular);
+            "insert into cliente (id_usuario, nombre, apellido, cedula, celular, tipo_cliente) "
+                  + "values (?, ?, ?, ?, ?, ?::tipo_cliente_enum) returning codigo_cliente",
+            Long.class, idUsuario, nombre, apellido, cedula, celular, tipo.valorBd());
 
-      return new Cliente(codigoCliente, idUsuario, nombre, apellido, cedula, celular, correo);
+      return new Cliente(codigoCliente, idUsuario, nombre, apellido, cedula, celular, correo, tipo);
    }
 }

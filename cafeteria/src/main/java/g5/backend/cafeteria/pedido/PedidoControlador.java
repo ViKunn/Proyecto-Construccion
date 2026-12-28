@@ -1,5 +1,6 @@
 package g5.backend.cafeteria.pedido;
 
+import g5.backend.cafeteria.core.ValidadorPedido;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import g5.backend.cafeteria.auth.SesionUsuario;
 import g5.backend.cafeteria.auth.TipoUsuario;
@@ -41,6 +42,9 @@ public class PedidoControlador {
    public record CodigoRetiroRequest(String codigoRetiro) {
    }
 
+   public record CancelarPedidoRequest(String motivo) {
+   }
+
    public record DetalleDto(long codigoProducto, String nombre, BigDecimal precioUnitario,
          int cantidad, BigDecimal subtotal) {
       static DetalleDto de(DetallePedido d) {
@@ -60,16 +64,19 @@ public class PedidoControlador {
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record PedidoDto(long idPedido, EstadoPedido estado, OffsetDateTime fechaRegistro,
+         BigDecimal subtotal, BigDecimal descuento, TipoDescuento tipoDescuento,
          BigDecimal importeTotal, String codigoRetiro, ClienteDto cliente,
          List<DetalleDto> items) {
 
       static PedidoDto paraCliente(Pedido p) {
-         return new PedidoDto(p.idPedido(), p.estado(), p.fechaRegistro(), p.importeTotal(),
+         return new PedidoDto(p.idPedido(), p.estado(), p.fechaRegistro(),
+               p.subtotal(), p.descuento(), p.tipoDescuento(), p.importeTotal(),
                p.codigoRetiro(), null, items(p));
       }
 
       static PedidoDto paraPersonal(Pedido p) {
-         return new PedidoDto(p.idPedido(), p.estado(), p.fechaRegistro(), p.importeTotal(),
+         return new PedidoDto(p.idPedido(), p.estado(), p.fechaRegistro(),
+               p.subtotal(), p.descuento(), p.tipoDescuento(), p.importeTotal(),
                null, new ClienteDto(p.clienteNombre(), p.clienteApellido()), items(p));
       }
 
@@ -88,13 +95,11 @@ public class PedidoControlador {
 
    // ---------------------------- Público ----------------------------
 
-   /**
-    * Reglas que el frontend puede necesitar. cantidadMaximaPorProducto = -1
-    * significa sin límite.
-    */
+   /** Reglas que el frontend necesita para limitar el selector. */
    @GetMapping("/configuracion")
    public Map<String, Integer> configuracion() {
-      return Map.of("cantidadMaximaPorProducto", servicio.cantidadMaximaPorProducto());
+      return Map.of("cantidadMaximaPorProducto", ValidadorPedido.MAX_CANTIDAD_POR_PRODUCTO,
+            "unidadesMaximasPorPedido", ValidadorPedido.MAX_UNIDADES_POR_PEDIDO);
    }
 
    // ---------------------------- Cliente ----------------------------
@@ -105,6 +110,24 @@ public class PedidoControlador {
       UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.CLIENTE);
       Pedido pedido = servicio.crear(u.codigoCliente(), body == null ? null : body.items());
       return ResponseEntity.status(HttpStatus.CREATED).body(PedidoDto.paraCliente(pedido));
+   }
+
+   /** PN-01, pasos 4 y 5: resumen con descuento antes de confirmar. */
+   @PostMapping("/resumen")
+   public PedidoServicio.Seleccion resumen(@RequestBody(required = false) CrearPedidoRequest body,
+         HttpServletRequest request) {
+      UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.CLIENTE);
+      return servicio.previsualizar(u.codigoCliente(), body == null ? null : body.items());
+   }
+
+   /**
+    * RU-10 / RN-NEG-16: selección a partir de un pedido entregado (no lo
+    * registra).
+    */
+   @GetMapping("/{id}/repetir")
+   public PedidoServicio.Seleccion repetir(@PathVariable("id") long id, HttpServletRequest request) {
+      UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.CLIENTE);
+      return servicio.repetir(id, u.codigoCliente());
    }
 
    /** RU-05: pedidos del cliente autenticado, del más reciente al más antiguo. */
@@ -143,7 +166,8 @@ public class PedidoControlador {
             .map(PedidoDto::paraPersonal).toList();
    }
 
-   // Los cambios de estado los hace solo un TRABAJADOR: el historial exige id_trabajador
+   // Los cambios de estado los hace solo un TRABAJADOR: el historial exige
+   // id_trabajador
 
    @PostMapping("/{id}/iniciar-preparacion")
    public PedidoDto iniciarPreparacion(@PathVariable("id") long id, HttpServletRequest request) {
@@ -180,5 +204,22 @@ public class PedidoControlador {
       UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.TRABAJADOR);
       String codigo = body == null ? null : body.codigoRetiro();
       return PedidoDto.paraPersonal(servicio.entregar(id, u.idTrabajador(), codigo));
+   }
+
+   /** RU-11 / PN-04. Body: {"motivo":"Producto agotado"} */
+   @PostMapping("/{id}/cancelar")
+   public PedidoDto cancelar(@PathVariable("id") long id,
+         @RequestBody(required = false) CancelarPedidoRequest body,
+         HttpServletRequest request) {
+      UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.TRABAJADOR);
+      String motivo = body == null ? null : body.motivo();
+      return PedidoDto.paraPersonal(servicio.cancelar(id, u.idTrabajador(), motivo));
+   }
+
+   /** RU-12 / PN-05. */
+   @PostMapping("/{id}/marcar-no-retirado")
+   public PedidoDto marcarNoRetirado(@PathVariable("id") long id, HttpServletRequest request) {
+      UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.TRABAJADOR);
+      return PedidoDto.paraPersonal(servicio.marcarNoRetirado(id, u.idTrabajador()));
    }
 }

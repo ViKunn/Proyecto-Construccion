@@ -9,5 +9,6 @@ public record RegistroClienteRequest(
       String cedula,
       String celular,
       String correo,
-      String contrasena) {
+      String contrasena,
+      String tipoCliente) {
 }

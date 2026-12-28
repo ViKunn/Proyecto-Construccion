@@ -1,5 +1,7 @@
 package g5.backend.cafeteria.historial;
 
+import g5.backend.cafeteria.cliente.TipoCliente;
+import g5.backend.cafeteria.pedido.TipoDescuento;
 import g5.backend.cafeteria.historial.PedidoDetalleAdmin.Linea;
 import g5.backend.cafeteria.pedido.EstadoPedido;
 import java.sql.PreparedStatement;
@@ -30,7 +32,11 @@ public class HistorialRepositorio {
                rs.getLong("id_pedido"),
                rs.getObject("fecha_registro", OffsetDateTime.class),
                EstadoPedido.desdeTexto(rs.getString("estado_actual")),
+               rs.getBigDecimal("pedido_subtotal"),
+               rs.getBigDecimal("pedido_descuento"),
+               TipoDescuento.desdeTexto(rs.getString("tipo_descuento")),
                rs.getBigDecimal("importe_total"),
+               TipoCliente.desdeTexto(rs.getString("cliente_tipo")),
                rs.getString("cliente_nombre"),
                rs.getString("cliente_apellido"),
                rs.getString("cliente_celular"),
@@ -85,7 +91,7 @@ public class HistorialRepositorio {
       }
       jdbc.query(con -> {
          PreparedStatement ps = con.prepareStatement(
-               "select id_pedido, id_historial, estado, fecha_cambio, trabajador_nombre, trabajador_apellido "
+               "select id_pedido, id_historial, estado, fecha_cambio, trabajador_nombre, trabajador_apellido, motivo "
                      + "from v_historial_pedidos where id_pedido = any (?) order by id_pedido desc, id_historial");
          ps.setArray(1, con.createArrayOf("bigint", idsPedido.toArray()));
          return ps;
@@ -96,13 +102,15 @@ public class HistorialRepositorio {
                   EstadoPedido.desdeTexto(rs.getString("estado")),
                   rs.getObject("fecha_cambio", OffsetDateTime.class),
                   rs.getString("trabajador_nombre"),
-                  rs.getString("trabajador_apellido"))));
+                  rs.getString("trabajador_apellido"),
+                  rs.getString("motivo"))));
       return resultado;
    }
 
    public Optional<PedidoDetalleAdmin> buscarDetalle(long idPedido) {
       List<Fila> filas = jdbc.query(
-            "select id_pedido, fecha_registro, estado_actual, importe_total, "
+            "select id_pedido, fecha_registro, estado_actual, importe_total, pedido_subtotal, pedido_descuento, "
+                  + "tipo_descuento, cliente_tipo, "
                   + "cliente_nombre, cliente_apellido, cliente_celular, "
                   + "id_detalle, producto_nombre, cantidad, precio_unitario, subtotal "
                   + "from v_detalle_pedidos where id_pedido = ? order by id_detalle",
