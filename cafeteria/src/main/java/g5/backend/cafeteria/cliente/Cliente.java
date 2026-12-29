@@ -10,5 +10,6 @@ public record Cliente(
       String apellido,
       String cedula,
       String celular,
-      String correo) {
+      String correo,
+      TipoCliente tipoCliente) {
 }

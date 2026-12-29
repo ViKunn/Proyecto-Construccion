@@ -12,5 +12,6 @@ public record CambioEstado(
       EstadoPedido estado,
       OffsetDateTime fechaCambio,
       String trabajadorNombre,
-      String trabajadorApellido) {
+      String trabajadorApellido,
+      String motivo) {
 }

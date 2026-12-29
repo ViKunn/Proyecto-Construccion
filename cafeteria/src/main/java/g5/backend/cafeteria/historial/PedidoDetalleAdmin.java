@@ -1,5 +1,7 @@
 package g5.backend.cafeteria.historial;
 
+import g5.backend.cafeteria.cliente.TipoCliente;
+import g5.backend.cafeteria.pedido.TipoDescuento;
 import g5.backend.cafeteria.pedido.EstadoPedido;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -14,7 +16,11 @@ public record PedidoDetalleAdmin(
       long idPedido,
       OffsetDateTime fechaRegistro,
       EstadoPedido estadoActual,
+      BigDecimal subtotal,
+      BigDecimal descuento,
+      TipoDescuento tipoDescuento,
       BigDecimal importeTotal,
+      TipoCliente clienteTipo,
       String clienteNombre,
       String clienteApellido,
       String clienteCelular,
@@ -31,7 +37,8 @@ public record PedidoDetalleAdmin(
    }
 
    public PedidoDetalleAdmin con(List<Linea> nuevosItems, List<CambioEstado> nuevosCambios) {
-      return new PedidoDetalleAdmin(idPedido, fechaRegistro, estadoActual, importeTotal,
+      return new PedidoDetalleAdmin(idPedido, fechaRegistro, estadoActual,
+            subtotal, descuento, tipoDescuento, importeTotal, clienteTipo,
             clienteNombre, clienteApellido, clienteCelular, nuevosItems, nuevosCambios);
    }
 }

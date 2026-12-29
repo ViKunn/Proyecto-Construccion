@@ -6,13 +6,16 @@ import java.util.List;
 /**
  * Enumeración que modela los estados por los que transita un pedido en la cafetería.
  * Refleja los valores del tipo 'estado_pedido_enum' en PostgreSQL y establece el único
- * flujo permitido: PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO (RN-NEG-06).
+ * flujo normal: PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO (RN-NEG-06).
+ * CANCELADO (RN-NEG-14) y NO_RETIRADO (RN-NEG-15) son estados finales, igual que ENTREGADO.
  */
 public enum EstadoPedido {
    PENDIENTE("pendiente"),
    EN_PREPARACION("en_preparacion"),
    LISTO("listo"),
-   ENTREGADO("entregado");
+   ENTREGADO("entregado"),
+   CANCELADO("cancelado"),
+   NO_RETIRADO("no_retirado");
 
    /** Pedidos en curso: lo que el personal necesita ver por defecto. */
    public static final List<EstadoPedido> ACTIVOS = List.of(PENDIENTE, EN_PREPARACION, LISTO);
