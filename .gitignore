@@ -34,3 +34,5 @@ build/
 
 ### Frontend / Herramientas Node ###
 node_modules/
+
+cafeteria/.env
