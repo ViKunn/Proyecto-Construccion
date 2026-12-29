@@ -61,6 +61,7 @@ export function registrarCliente(datos) {
       apellido: datos.apellido.trim(),
       cedula: datos.cedula.trim(),
       celular: datos.celular.trim(),
+      tipoCliente: datos.tipoCliente,
       correo: datos.correo.trim().toLowerCase(),
       contrasena: datos.contrasena
     }

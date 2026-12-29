@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
  */
 class ValidadorDatosTest {
 
-   private final ValidadorDatos validador = new ValidadorDatos(new String[] {"institucion.edu.ec"});
+   private final ValidadorDatos validador = new ValidadorDatos(new String[] {"universidad.edu.ec"});
 
    @Test
    @DisplayName("Acepta una cédula ecuatoriana con dígito verificador correcto")
@@ -43,7 +43,7 @@ class ValidadorDatosTest {
    @Test
    @DisplayName("Solo se acepta el correo del dominio institucional configurado")
    void correoInstitucional() {
-      assertNull(validador.errorCorreo("ana.torres@institucion.edu.ec"));
+      assertNull(validador.errorCorreo("ana.torres@universidad.edu.ec"));
       assertTrue(validador.errorCorreo("ana.torres@gmail.com").contains("institucional"));
       assertTrue(validador.errorCorreo("sin-arroba").contains("formato"));
    }
@@ -65,5 +65,25 @@ class ValidadorDatosTest {
       assertTrue(validador.errorContrasena("12345678").contains("una letra y un número"));
       assertTrue(validador.errorContrasena("a1".repeat(40)).contains("demasiado larga"));
       assertEquals("La contraseña es obligatoria", validador.errorContrasena(null));
+   }
+
+   @Test
+   @DisplayName("RN-NEG-10: usuario del correo de cliente entre 3 y 30 caracteres permitidos")
+   void usuarioDelCorreoDeCliente() {
+      String dominio = "@universidad.edu.ec";
+      assertNull(validador.errorCorreoCliente("a.b" + dominio));
+      assertNull(validador.errorCorreoCliente("a_".repeat(15) + dominio));
+      assertTrue(validador.errorCorreoCliente("ab" + dominio).contains("entre 3 y 30"));
+      assertTrue(validador.errorCorreoCliente("a".repeat(31) + dominio).contains("entre 3 y 30"));
+      assertTrue(validador.errorCorreoCliente("ana+1" + dominio).contains("entre 3 y 30"));
+      assertTrue(validador.errorCorreoCliente("ana@institucion.edu.ec").contains("institucional"));
+   }
+
+   @Test
+   @DisplayName("RN-NEG-10: nombres de cliente de 2 a 40 caracteres")
+   void largoDelNombreDeCliente() {
+      assertNull(validador.errorNombreCliente("a".repeat(40), "El nombre"));
+      assertTrue(validador.errorNombreCliente("a".repeat(41), "El nombre").contains("40"));
+      assertTrue(validador.errorNombreCliente("a", "El nombre").contains("entre 2"));
    }
 }

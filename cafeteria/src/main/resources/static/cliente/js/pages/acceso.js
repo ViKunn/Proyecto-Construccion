@@ -9,7 +9,7 @@ import { iniciarSesion, obtenerSesionActual, registrarCliente } from "../service
 import { mostrarMensajeFormulario } from "../utils/ui.js";
 import { esCorreoValido, validarRegistro } from "../utils/validators.js";
 
-const CAMPOS_REGISTRO = ["nombre", "apellido", "cedula", "celular", "correo", "contrasena", "confirmar"];
+const CAMPOS_REGISTRO = ["nombre", "apellido", "cedula", "celular", "tipoCliente", "correo", "contrasena", "confirmar"];
 
 /**
  * Muestra la pestaña elegida (ingresar o registrarse).
