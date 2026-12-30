@@ -23,6 +23,9 @@ public class ValidadorDatos {
    private static final Pattern DIEZ_DIGITOS = Pattern.compile("^[0-9]{10}$");
    private static final Pattern CELULAR = Pattern.compile("^09[0-9]{8}$");
 
+   private static final Pattern USUARIO_CLIENTE = Pattern.compile("^[a-z0-9._]{3,30}$");
+
+   private static final int MAX_NOMBRE_CLIENTE = 40;
    private static final int MIN_TEXTO = 2;
    private static final int MAX_TEXTO = 50;
    private static final int MAX_CORREO = 254;
@@ -65,11 +68,20 @@ public class ValidadorDatos {
    // ------------------------------------------------------------------
 
    public String errorNombre(String valor, String etiqueta) {
+      return errorTexto(valor, etiqueta, MAX_TEXTO);
+   }
+
+   /** RN-NEG-10: los nombres y apellidos de clientes admiten hasta 40 caracteres. */
+   public String errorNombreCliente(String valor, String etiqueta) {
+      return errorTexto(valor, etiqueta, MAX_NOMBRE_CLIENTE);
+   }
+
+   private String errorTexto(String valor, String etiqueta, int maximo) {
       if (valor.isEmpty()) {
          return etiqueta + " es obligatorio";
       }
-      if (valor.length() < MIN_TEXTO || valor.length() > MAX_TEXTO) {
-         return etiqueta + " debe tener entre " + MIN_TEXTO + " y " + MAX_TEXTO + " caracteres";
+      if (valor.length() < MIN_TEXTO || valor.length() > maximo) {
+         return etiqueta + " debe tener entre " + MIN_TEXTO + " y " + maximo + " caracteres";
       }
       if (!SOLO_LETRAS.matcher(valor).matches()) {
          return etiqueta + " solo puede contener letras (sin números ni símbolos)";
@@ -87,6 +99,22 @@ public class ValidadorDatos {
       }
       if (!dominios.isEmpty() && dominios.stream().noneMatch(d -> valor.endsWith("@" + d))) {
          return "Debe usar su correo institucional (@" + String.join(", @", dominios) + ")";
+      }
+      return null;
+   }
+
+   /**
+    * RN-NEG-10: además del formato y dominio institucional, el usuario del correo de un
+    * cliente tiene de 3 a 30 caracteres (letras, dígitos, punto o guion bajo).
+    * Recibe el correo ya normalizado (en minúsculas).
+    */
+   public String errorCorreoCliente(String valor) {
+      String error = errorCorreo(valor);
+      if (error != null) {
+         return error;
+      }
+      if (!USUARIO_CLIENTE.matcher(valor.substring(0, valor.indexOf('@'))).matches()) {
+         return "El usuario del correo debe tener entre 3 y 30 caracteres: letras, números, punto o guion bajo";
       }
       return null;
    }

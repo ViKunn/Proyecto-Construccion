@@ -5,7 +5,8 @@
  */
 
 const REGEX_CORREO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const REGEX_NOMBRE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:[ '-][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*$/;
+const REGEX_NOMBRE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?: [A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*$/;
+const REGEX_USUARIO_CORREO = /^[A-Za-z0-9._]{3,30}$/;
 
 /**
  * @param {string} correo - Correo a validar.
@@ -73,11 +74,13 @@ export function errorContrasena(contrasena) {
  */
 export function validarRegistro(datos) {
   const errores = {};
-  if (!REGEX_NOMBRE.test(String(datos.nombre || "").trim())) {
-    errores.nombre = "Ingresa un nombre válido (solo letras).";
+  const nombre = String(datos.nombre || "").trim().replace(/\s+/g, " ");
+  if (nombre.length < 2 || nombre.length > 40 || !REGEX_NOMBRE.test(nombre)) {
+    errores.nombre = "Ingresa un nombre válido (2 a 40 letras).";
   }
-  if (!REGEX_NOMBRE.test(String(datos.apellido || "").trim())) {
-    errores.apellido = "Ingresa un apellido válido (solo letras).";
+  const apellido = String(datos.apellido || "").trim().replace(/\s+/g, " ");
+  if (apellido.length < 2 || apellido.length > 40 || !REGEX_NOMBRE.test(apellido)) {
+    errores.apellido = "Ingresa un apellido válido (2 a 40 letras).";
   }
   if (!esCedulaEcuatorianaValida(datos.cedula)) {
     errores.cedula = "La cédula no es válida.";
@@ -85,8 +88,12 @@ export function validarRegistro(datos) {
   if (!/^09\d{8}$/.test(String(datos.celular || "").trim())) {
     errores.celular = "El celular debe tener 10 dígitos y empezar con 09.";
   }
-  if (!esCorreoValido(datos.correo)) {
-    errores.correo = "Ingresa un correo válido.";
+  if (!datos.tipoCliente) {
+    errores.tipoCliente = "Indica si eres estudiante o docente.";
+  }
+  const usuarioCorreo = String(datos.correo || "").trim().split("@")[0];
+  if (!esCorreoValido(datos.correo) || !REGEX_USUARIO_CORREO.test(usuarioCorreo)) {
+    errores.correo = "Ingresa un correo válido (usuario de 3 a 30 letras, números, punto o guion bajo).";
   }
   const errorClave = errorContrasena(datos.contrasena);
   if (errorClave) {

@@ -44,7 +44,7 @@
         <form id="form-login" class="formulario" novalidate>
           <div class="campo">
             <label for="login-correo">Correo institucional</label>
-            <input type="email" id="login-correo" autocomplete="username" placeholder="nombre.apellido@institucion.edu.ec" required />
+            <input type="email" id="login-correo" autocomplete="username" placeholder="nombre.apellido@universidad.edu.ec" required />
           </div>
           <div class="campo">
             <label for="login-contrasena">Contraseña</label>
@@ -62,12 +62,12 @@
           <div class="fila-campos">
             <div class="campo">
               <label for="reg-nombre">Nombre</label>
-              <input type="text" id="reg-nombre" autocomplete="given-name" maxlength="60" required />
+              <input type="text" id="reg-nombre" autocomplete="given-name" maxlength="40" required />
               <small id="reg-nombre-error" class="error-campo"></small>
             </div>
             <div class="campo">
               <label for="reg-apellido">Apellido</label>
-              <input type="text" id="reg-apellido" autocomplete="family-name" maxlength="60" required />
+              <input type="text" id="reg-apellido" autocomplete="family-name" maxlength="40" required />
               <small id="reg-apellido-error" class="error-campo"></small>
             </div>
           </div>
@@ -82,6 +82,15 @@
               <input type="tel" id="reg-celular" inputmode="numeric" maxlength="10" placeholder="09XXXXXXXX" required />
               <small id="reg-celular-error" class="error-campo"></small>
             </div>
+          </div>
+          <div class="campo">
+            <label for="reg-tipoCliente">Tipo de cliente</label>
+            <select id="reg-tipoCliente" required>
+              <option value="">Selecciona...</option>
+              <option value="estudiante">Estudiante</option>
+              <option value="docente">Docente</option>
+            </select>
+            <small id="reg-tipoCliente-error" class="error-campo"></small>
           </div>
           <div class="campo">
             <label for="reg-correo">Correo institucional</label>
