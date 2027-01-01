@@ -64,7 +64,8 @@ public class PedidoControlador {
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record PedidoDto(long idPedido, EstadoPedido estado, OffsetDateTime fechaRegistro,
-         BigDecimal subtotal, BigDecimal descuento, TipoDescuento tipoDescuento,
+         BigDecimal subtotal, BigDecimal descuento,
+         @JsonInclude(JsonInclude.Include.ALWAYS) TipoDescuento tipoDescuento,
          BigDecimal importeTotal, String codigoRetiro, ClienteDto cliente,
          List<DetalleDto> items) {
 
@@ -120,10 +121,7 @@ public class PedidoControlador {
       return servicio.previsualizar(u.codigoCliente(), body == null ? null : body.items());
    }
 
-   /**
-    * RU-10 / RN-NEG-16: selección a partir de un pedido entregado (no lo
-    * registra).
-    */
+   /** RU-10 / RN-NEG-16: selección a partir de un pedido entregado (no lo registra). */
    @GetMapping("/{id}/repetir")
    public PedidoServicio.Seleccion repetir(@PathVariable("id") long id, HttpServletRequest request) {
       UsuarioAutenticado u = sesion.exigir(request, TipoUsuario.CLIENTE);
@@ -166,8 +164,7 @@ public class PedidoControlador {
             .map(PedidoDto::paraPersonal).toList();
    }
 
-   // Los cambios de estado los hace solo un TRABAJADOR: el historial exige
-   // id_trabajador
+   // Los cambios de estado los hace solo un TRABAJADOR: el historial exige id_trabajador
 
    @PostMapping("/{id}/iniciar-preparacion")
    public PedidoDto iniciarPreparacion(@PathVariable("id") long id, HttpServletRequest request) {
