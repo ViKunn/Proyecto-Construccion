@@ -17,6 +17,12 @@ public class ConflictoException extends RuntimeException {
       this.errores = Map.of(campo, mensaje);
    }
 
+   /** Varios datos en conflicto a la vez. */
+   public ConflictoException(String mensaje, Map<String, String> errores) {
+      super(mensaje);
+      this.errores = errores;
+   }
+
    public Map<String, String> getErrores() {
       return errores;
    }

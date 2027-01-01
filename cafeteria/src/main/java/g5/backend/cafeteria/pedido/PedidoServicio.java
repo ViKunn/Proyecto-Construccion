@@ -29,7 +29,7 @@ public class PedidoServicio {
    private static final String MSG_ORDEN = "Los pedidos solo avanzan en orden: pendiente → en_preparacion → listo → entregado";
    private static final int MAX_PEDIDOS_ACTIVOS = 2;
    private static final String MSG_ACTIVOS =
-         "Ya tienes " + MAX_PEDIDOS_ACTIVOS + " pedidos activos; no puedes confirmar uno nuevo (RN-NEG-13)";
+         "Ya tienes " + MAX_PEDIDOS_ACTIVOS + " pedidos activos; no puedes confirmar uno nuevo";
 
    public record LineaSeleccion(long codigoProducto, String nombre, BigDecimal precioUnitario,
          int cantidad, BigDecimal subtotal) {
@@ -67,7 +67,8 @@ public class PedidoServicio {
       try {
          idPedido = repositorio.crearPedido(codigoCliente, finales);
       } catch (DataAccessException e) {
-         // Carrera: un producto se deshabilitó entre la validación y el insert
+         // Carrera: un producto se deshabilitó entre la validación y el insert.
+         // Los textos buscados son los que lanzan los triggers de la BD (no se muestran al usuario)
          if (mensajeRaiz(e).contains("RN-NEG-02")) {
             throw new ConflictoException("items",
                   "Algún producto dejó de estar disponible. Actualiza el menú e inténtalo de nuevo");
@@ -92,7 +93,8 @@ public class PedidoServicio {
    public Seleccion repetir(long idPedido, long codigoCliente) {
       Pedido original = obtenerDeCliente(idPedido, codigoCliente);
       if (original.estado() != EstadoPedido.ENTREGADO) {
-         throw new ConflictoException("estado", "Solo se puede repetir un pedido entregado (RN-NEG-16)");
+         // RN-NEG-16
+         throw new ConflictoException("estado", "Solo se puede repetir un pedido entregado");
       }
       Map<Long, ProductoPedido> productos = repositorio.buscarProductos(
             original.detalles().stream().map(DetallePedido::codigoProducto).toList());
@@ -296,7 +298,8 @@ public class PedidoServicio {
          if (p == null) {
             errores.put(clave, "El producto " + codigo + " no existe");
          } else if (!p.disponible()) {
-            errores.put(clave, "El producto '" + p.nombre() + "' no está disponible (RN-NEG-02)");
+            // RN-NEG-02
+            errores.put(clave, "El producto '" + p.nombre() + "' no está disponible");
          } else {
             String error = validador.errorCantidad(p.nombre(), cantidad);
             if (error != null) {

@@ -5,6 +5,7 @@ import g5.backend.cafeteria.core.ValidacionException;
 import g5.backend.cafeteria.producto.TipoProducto;
 import java.math.BigDecimal;
 import java.text.Collator;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -15,6 +16,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -30,19 +32,28 @@ public class ReporteServicio {
 
    private final ReporteRepositorio repositorio;
    private final ZoneId zona;
+   private final Clock reloj;
 
+   @Autowired
    public ReporteServicio(ReporteRepositorio repositorio,
          @Value("${app.zona-horaria:America/Guayaquil}") String zona) {
+      this(repositorio, ZoneId.of(zona), Clock.systemUTC());
+   }
+
+   /** Permite fijar "hoy" en las pruebas. */
+   ReporteServicio(ReporteRepositorio repositorio, ZoneId zona, Clock reloj) {
       this.repositorio = repositorio;
-      this.zona = ZoneId.of(zona);
+      this.zona = zona;
+      this.reloj = reloj;
    }
 
    /** Sin fecha se informa el día actual. */
    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
    public ResumenDiario resumenDiario(String fechaTexto) {
       LocalDate fecha = fechaTexto == null || fechaTexto.isBlank()
-            ? LocalDate.now(zona)
+            ? hoy()
             : convertirFecha("fecha", fechaTexto);
+      rechazarFutura("fecha", fecha);
       OffsetDateTime inicio = inicioDelDia(fecha);
       OffsetDateTime fin = inicioDelDia(fecha.plusDays(1));
 
@@ -64,14 +75,16 @@ public class ReporteServicio {
    public ReporteVentas ventas(String desdeTexto, String hastaTexto) {
       LocalDate desde = convertirFecha("desde", desdeTexto);
       LocalDate hasta = convertirFecha("hasta", hastaTexto);
+      // RN-NEG-18
       if (desde.isAfter(hasta)) {
          throw new ValidacionException(Map.of("desde",
-               "La fecha inicial no puede ser posterior a la final (RN-NEG-18)"));
+               "La fecha inicial no puede ser posterior a la final"));
       }
       if (ChronoUnit.DAYS.between(desde, hasta) + 1 > MAX_DIAS) {
          throw new ValidacionException(Map.of("hasta",
-               "El período no puede superar " + MAX_DIAS + " días (RN-NEG-18)"));
+               "El período no puede superar " + MAX_DIAS + " días"));
       }
+      rechazarFutura("hasta", hasta);
       OffsetDateTime inicio = inicioDelDia(desde);
       OffsetDateTime fin = inicioDelDia(hasta.plusDays(1));
 
@@ -95,6 +108,16 @@ public class ReporteServicio {
             sumar(tipos.stream().map(ReporteVentas.PorTipoCliente::importeTotal).toList()));
 
       return new ReporteVentas(desde, hasta, categorias, tipos, totales);
+   }
+
+   private LocalDate hoy() {
+      return LocalDate.now(reloj.withZone(zona));
+   }
+
+   private void rechazarFutura(String campo, LocalDate fecha) {
+      if (fecha.isAfter(hoy())) {
+         throw new ValidacionException(Map.of(campo, "La fecha no puede ser posterior a la actual"));
+      }
    }
 
    private OffsetDateTime inicioDelDia(LocalDate fecha) {

@@ -50,7 +50,7 @@ public class ClienteServicio {
       String contrasena = req.contrasena();
       TipoCliente tipo = TipoCliente.desdeTexto(req.tipoCliente());
 
-      // 1. Validaciones de formato: se reportan todos los errores juntos
+      // 1. Formato de todos los campos
       Map<String, String> errores = new LinkedHashMap<>();
       agregar(errores, "nombre", validador.errorNombreCliente(nombre, "El nombre"));
       agregar(errores, "apellido", validador.errorNombreCliente(apellido, "El apellido"));
@@ -61,16 +61,19 @@ public class ClienteServicio {
       if (tipo == null) {
          errores.put("tipoCliente", "Indique si es estudiante o docente");
       }
-      if (!errores.isEmpty()) {
+      boolean hayErrorDeDatos = !errores.isEmpty();
+
+      // 2. Unicidad de los campos con formato válido, para informar todo de una vez
+      Map<String, String> duplicados = buscarDuplicados(
+            errores.containsKey("correo") ? null : correo,
+            errores.containsKey("cedula") ? null : cedula);
+      errores.putAll(duplicados);
+
+      if (hayErrorDeDatos) {
          throw new ValidacionException(errores);
       }
-
-      // 2. Unicidad (mensajes claros antes de llegar a la restricción de la BD)
-      if (repositorio.existePorCorreo(correo)) {
-         throw new ConflictoException("correo", MSG_CORREO_DUPLICADO);
-      }
-      if (repositorio.existePorCedula(cedula)) {
-         throw new ConflictoException("cedula", MSG_CEDULA_DUPLICADA);
+      if (!duplicados.isEmpty()) {
+         throw conflicto(duplicados);
       }
 
       // 3. Persistencia (el hash BCrypt se genera aquí; la contraseña nunca se guarda
@@ -80,11 +83,31 @@ public class ClienteServicio {
                nombre, apellido, cedula, celular, tipo);
       } catch (DuplicateKeyException e) {
          // Carrera: otro registro idéntico se confirmó entre la verificación y el insert
-         if (repositorio.existePorCorreo(correo)) {
-            throw new ConflictoException("correo", MSG_CORREO_DUPLICADO);
+         Map<String, String> repetidos = buscarDuplicados(correo, cedula);
+         if (repetidos.isEmpty()) {
+            throw e;
          }
-         throw new ConflictoException("cedula", MSG_CEDULA_DUPLICADA);
+         throw conflicto(repetidos);
       }
+   }
+
+   /** Un parámetro null no se consulta. */
+   private Map<String, String> buscarDuplicados(String correo, String cedula) {
+      Map<String, String> duplicados = new LinkedHashMap<>();
+      if (correo != null && repositorio.existePorCorreo(correo)) {
+         duplicados.put("correo", MSG_CORREO_DUPLICADO);
+      }
+      if (cedula != null && repositorio.existePorCedula(cedula)) {
+         duplicados.put("cedula", MSG_CEDULA_DUPLICADA);
+      }
+      return duplicados;
+   }
+
+   private static ConflictoException conflicto(Map<String, String> duplicados) {
+      String mensaje = duplicados.size() == 1
+            ? duplicados.values().iterator().next()
+            : "El correo y la cédula ya están registrados";
+      return new ConflictoException(mensaje, duplicados);
    }
 
    private static void agregar(Map<String, String> errores, String campo, String error) {

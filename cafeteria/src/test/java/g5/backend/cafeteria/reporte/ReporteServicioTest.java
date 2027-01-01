@@ -9,6 +9,10 @@ import static org.mockito.Mockito.when;
 
 import g5.backend.cafeteria.core.ValidacionException;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +22,12 @@ import org.junit.jupiter.api.Test;
 class ReporteServicioTest {
 
    private final ReporteRepositorio repositorio = mock(ReporteRepositorio.class);
-   private final ReporteServicio servicio = new ReporteServicio(repositorio, "America/Guayaquil");
+   private final ReporteServicio servicio = servicioEn("2027-02-15T12:00:00Z");
+
+   private ReporteServicio servicioEn(String instante) {
+      return new ReporteServicio(repositorio, ZoneId.of("America/Guayaquil"),
+            Clock.fixed(Instant.parse(instante), ZoneOffset.UTC));
+   }
 
    private static ResumenDiario.ProductoVendido vendido(String nombre, long unidades) {
       return new ResumenDiario.ProductoVendido(nombre, unidades);
@@ -57,5 +66,19 @@ class ReporteServicioTest {
       assertThrows(ValidacionException.class, () -> servicio.ventas("2027-01-01", "2027-02-01"));
       assertThrows(ValidacionException.class, () -> servicio.ventas("2027-01-02", "2027-01-01"));
       assertThrows(ValidacionException.class, () -> servicio.ventas("01/01/2027", "2027-01-31"));
+   }
+
+   @Test
+   @DisplayName("Acepta hoy y rechaza mañana según la hora de Ecuador")
+   void noAdmiteFechasFuturas() {
+      // 03:00 UTC del 11 de enero todavía es 10 de enero en Ecuador
+      ReporteServicio s = servicioEn("2027-01-11T03:00:00Z");
+      when(repositorio.contar(any(), any()))
+            .thenReturn(new ReporteRepositorio.Conteos(0, BigDecimal.ZERO, 0, 0));
+
+      assertEquals("2027-01-10", s.resumenDiario(null).fecha().toString());
+      assertEquals("2027-01-10", s.ventas("2027-01-01", "2027-01-10").hasta().toString());
+      assertThrows(ValidacionException.class, () -> s.resumenDiario("2027-01-11"));
+      assertThrows(ValidacionException.class, () -> s.ventas("2027-01-01", "2027-01-11"));
    }
 }
